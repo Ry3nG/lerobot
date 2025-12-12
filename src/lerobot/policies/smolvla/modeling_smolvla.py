@@ -363,7 +363,18 @@ class SmolVLAPolicy(PreTrainedPolicy):
         lang_tokens = batch[f"{OBS_LANGUAGE_TOKENS}"]
         lang_masks = batch[f"{OBS_LANGUAGE_ATTENTION_MASK}"]
         actions = self.prepare_action(batch)
-        actions_is_pad = batch.get("actions_id_pad")
+        # Mask out action targets that fall outside episode bounds.
+        #
+        # LeRobotDataset provides per-key padding masks in the form:
+        #   - "action_is_pad": (B, chunk_size) boolean
+        #
+        # Keep backward-compatibility with any older/alternative naming that might exist in
+        # checkpoints or third-party datasets.
+        actions_is_pad = (
+            batch.get("action_is_pad")
+            if "action_is_pad" in batch
+            else batch.get("actions_id_pad")  # legacy (typo) key used in older code
+        )
         loss_dict = {}
         losses = self.model.forward(images, img_masks, lang_tokens, lang_masks, state, actions, noise, time)
         loss_dict["losses_after_forward"] = losses.clone()
