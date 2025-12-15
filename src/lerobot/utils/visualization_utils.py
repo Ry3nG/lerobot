@@ -14,6 +14,7 @@
 
 import numbers
 import os
+import subprocess
 from typing import Any
 
 import numpy as np
@@ -22,10 +23,55 @@ import rerun as rr
 from .constants import OBS_PREFIX, OBS_STR
 
 
+def _auto_detect_display() -> str | None:
+    """Auto-detect DISPLAY environment variable for local X server.
+
+    Returns the display string (e.g., ':0') if detected, None otherwise.
+    """
+    # If DISPLAY is already set, use it
+    if os.getenv("DISPLAY"):
+        return os.getenv("DISPLAY")
+
+    # Check for Wayland
+    if os.getenv("WAYLAND_DISPLAY") or os.getenv("WAYLAND_SOCKET"):
+        return None  # Wayland doesn't use DISPLAY
+
+    # Try to detect X server by checking for X processes or sockets
+    # Common displays: :0, :1, etc.
+    for display_num in range(10):
+        display = f":{display_num}"
+        # Check if X server socket exists
+        x11_socket = f"/tmp/.X11-unix/X{display_num}"
+        if os.path.exists(x11_socket):
+            return display
+
+    # Fallback: try :0 (most common default)
+    # Check if X server is running by trying to query it
+    try:
+        result = subprocess.run(
+            ["xdpyinfo", "-display", ":0"],
+            capture_output=True,
+            timeout=1,
+        )
+        if result.returncode == 0:
+            return ":0"
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        pass
+
+    return None
+
+
 def init_rerun(session_name: str = "lerobot_control_loop") -> None:
     """Initializes the Rerun SDK for visualizing the control loop."""
     batch_size = os.getenv("RERUN_FLUSH_NUM_BYTES", "8000")
     os.environ["RERUN_FLUSH_NUM_BYTES"] = batch_size
+
+    # Auto-detect DISPLAY if not set (for SSH sessions to machines with local display)
+    if not os.getenv("DISPLAY") and not os.getenv("WAYLAND_DISPLAY") and not os.getenv("WAYLAND_SOCKET"):
+        display = _auto_detect_display()
+        if display:
+            os.environ["DISPLAY"] = display
+
     rr.init(session_name)
     memory_limit = os.getenv("LEROBOT_RERUN_MEMORY_LIMIT", "10%")
     rr.spawn(memory_limit=memory_limit)
