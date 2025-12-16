@@ -32,6 +32,7 @@ import torch
 import torch.utils
 from huggingface_hub import HfApi, snapshot_download
 from huggingface_hub.errors import RevisionNotFoundError
+from huggingface_hub.utils import HfFolder
 
 from lerobot.datasets.compute_stats import aggregate_stats, compute_episode_stats
 from lerobot.datasets.image_writer import AsyncImageWriter, write_image
@@ -759,13 +760,17 @@ class LeRobotDataset(torch.utils.data.Dataset):
         private: bool = False,
         allow_patterns: list[str] | str | None = None,
         upload_large_folder: bool = False,
+        token: str | None = None,
         **card_kwargs,
     ) -> None:
         ignore_patterns = ["images/"]
         if not push_videos:
             ignore_patterns.append("videos/")
 
-        hub_api = HfApi()
+        # Get token if not provided - try from parameter, then from HfFolder cache
+        if token is None:
+            token = HfFolder.get_token()
+        hub_api = HfApi(token=token)
         hub_api.create_repo(
             repo_id=self.repo_id,
             private=private,
@@ -773,13 +778,19 @@ class LeRobotDataset(torch.utils.data.Dataset):
             exist_ok=True,
         )
         if branch:
-            hub_api.create_branch(
-                repo_id=self.repo_id,
-                branch=branch,
-                revision=self.revision,
-                repo_type="dataset",
-                exist_ok=True,
-            )
+            # Create branch without specifying revision (defaults to main)
+            # Don't pass revision parameter to avoid 500 errors when revision doesn't exist yet
+            try:
+                hub_api.create_branch(
+                    repo_id=self.repo_id,
+                    branch=branch,
+                    repo_type="dataset",
+                    exist_ok=True,
+                )
+            except Exception:
+                # If branch already exists or other error, continue
+                # The branch might already exist from a previous push
+                pass
 
         upload_kwargs = {
             "repo_id": self.repo_id,
@@ -797,7 +808,7 @@ class LeRobotDataset(torch.utils.data.Dataset):
         card = create_lerobot_dataset_card(
             tags=tags, dataset_info=self.meta.info, license=license, **card_kwargs
         )
-        card.push_to_hub(repo_id=self.repo_id, repo_type="dataset", revision=branch)
+        card.push_to_hub(repo_id=self.repo_id, repo_type="dataset", revision=branch, token=token)
 
         if tag_version:
             with contextlib.suppress(RevisionNotFoundError):

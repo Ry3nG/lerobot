@@ -286,6 +286,10 @@ def record_loop(
         policy.reset()
         preprocessor.reset()
         postprocessor.reset()
+    # Reset stateful processor steps (e.g., ee bounds) at the start of each loop call
+    teleop_action_processor.reset()
+    robot_action_processor.reset()
+    robot_observation_processor.reset()
 
     timestamp = 0
     start_episode_t = time.perf_counter()

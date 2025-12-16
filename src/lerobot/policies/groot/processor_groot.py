@@ -204,6 +204,20 @@ def _build_eagle_processor(tokenizer_assets_repo: str = DEFAULT_TOKENIZER_ASSETS
             "or call ensure_eagle_cache_ready() before building processors."
         )
     proc = AutoProcessor.from_pretrained(str(cache_dir), trust_remote_code=True, use_fast=True)
+    # Patch for transformers >=4.53 where Eagle fast processor expects _prepare_image_like_inputs
+    ip = getattr(proc, "image_processor", None)
+    if ip and not hasattr(ip, "_prepare_image_like_inputs") and hasattr(ip, "_prepare_input_images"):
+        import types
+
+        def _shim(self, images, do_convert_rgb=None, input_data_format=None, device=None):
+            return self._prepare_input_images(
+                images=images,
+                do_convert_rgb=do_convert_rgb,
+                input_data_format=input_data_format,
+                device=device,
+            )
+
+        ip._prepare_image_like_inputs = types.MethodType(_shim, ip)
     proc.tokenizer.padding_side = "left"
     return proc
 

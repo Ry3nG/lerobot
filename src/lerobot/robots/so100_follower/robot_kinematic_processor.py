@@ -17,6 +17,7 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+import logging
 import numpy as np
 
 from lerobot.configs.types import FeatureType, PipelineFeatureType, PolicyFeature
@@ -198,6 +199,7 @@ class EEBoundsAndSafety(RobotActionProcessorStep):
 
     end_effector_bounds: dict
     max_ee_step_m: float = 0.05
+    warn_on_jump: bool = True
     _last_pos: np.ndarray | None = field(default=None, init=False, repr=False)
 
     def action(self, action: RobotAction) -> RobotAction:
@@ -225,8 +227,15 @@ class EEBoundsAndSafety(RobotActionProcessorStep):
             dpos = pos - self._last_pos
             n = float(np.linalg.norm(dpos))
             if n > self.max_ee_step_m and n > 0:
-                pos = self._last_pos + dpos * (self.max_ee_step_m / n)
-                raise ValueError(f"EE jump {n:.3f}m > {self.max_ee_step_m}m")
+                # Clip the jump but don't interrupt the pipeline
+                clipped_pos = self._last_pos + dpos * (self.max_ee_step_m / n)
+                if self.warn_on_jump:
+                    logging.warning(
+                        "EE jump %.3fm exceeds limit %.3fm; clipping to safe step",
+                        n,
+                        self.max_ee_step_m,
+                    )
+                pos = clipped_pos
 
         self._last_pos = pos
 
